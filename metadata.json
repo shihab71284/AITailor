@@ -1,0 +1,6 @@
+{
+  "name": "Tailor.bd - AI Fashion Design Toolkit",
+  "description": "An interactive professional-grade prompt toolkit for dress analysis, pattern extractions, and bespoke tailoring adjustments.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

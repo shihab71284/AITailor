@@ -1,0 +1,63 @@
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@200;300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Outfit", "Space Grotesk", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  
+  --color-brand-primary: #0a0c10;
+  --color-brand-secondary: #141822;
+  --color-accent: #f59e0b; /* Amber Gold tailor branding */
+  --color-tailor-cyan: #06b6d4;
+  --color-tailor-emerald: #10b981;
+}
+
+@layer base {
+  body {
+    @apply bg-[#06080b] text-[#cbd5e1] font-sans overflow-x-hidden antialiased;
+    background-image: 
+      radial-gradient(ellipse at top, rgba(245, 158, 11, 0.04) 0%, transparent 60%),
+      radial-gradient(circle at 20% 40%, rgba(6, 182, 212, 0.02) 0%, transparent 40%),
+      radial-gradient(circle at 80% 80%, rgba(16, 185, 129, 0.02) 0%, transparent 40%);
+  }
+}
+
+/* Custom fine-scrollbar for dense luxury layouts */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.4);
+}
+
+.markdown-body h1 { @apply text-2xl font-black mb-4 text-white uppercase tracking-wider font-sans; }
+.markdown-body h2 { @apply text-base font-bold mt-6 mb-3 text-amber-400 border-b border-white/10 pb-1.5 uppercase tracking-wide; }
+.markdown-body h3 { @apply text-sm font-bold mt-4 mb-2 text-white; }
+.markdown-body p { @apply mb-3 leading-relaxed text-[#94a3b8] text-xs; }
+.markdown-body ul { @apply list-disc pl-5 mb-4 text-[#94a3b8] text-xs space-y-1; }
+.markdown-body li { @apply mb-1; }
+.markdown-body strong { @apply font-black text-white; }
+.markdown-body code { @apply bg-white/5 px-1.5 py-0.5 rounded font-mono text-[10px] text-amber-400 border border-white/5; }
+.markdown-body pre { @apply bg-[#141822] p-4 rounded-xl my-4 overflow-x-auto border border-white/10 shadow-2xl; }
+.markdown-body pre code { @apply bg-transparent p-0 text-[#f8fafc] block leading-normal; }
+.markdown-body hr { @apply border-white/10 my-6; }
+
+/* Custom seam line grid effect */
+.seam-grid {
+  background-image: radial-gradient(#1e293b 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.seam-line {
+  background-image: linear-gradient(to right, #1e293b 50%, transparent 50%);
+  background-size: 8px 1px;
+}
+
