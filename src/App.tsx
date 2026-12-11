@@ -23,7 +23,8 @@ import {
   HelpCircle,
   Maximize2,
   Menu,
-  X
+  X,
+  CloudSun
 } from 'lucide-react';
 import ReadyPrompts from './components/ReadyPrompts';
 import PromptBuilder from './components/PromptBuilder';
@@ -32,6 +33,13 @@ import WorkflowGuide from './components/WorkflowGuide';
 import AISuggestions from './components/AISuggestions';
 import { SAMPLE_DRESSES, SampleDress } from './data/sampleDresses';
 import SampleDressGalleryModal from './components/SampleDressGalleryModal';
+import WeatherAdvisorModal from './components/WeatherAdvisorModal';
+import {
+  BENGAL_SEASONS,
+  ClimateProfile,
+  WeatherOutfitRecommendation,
+  getDefaultClimate,
+} from './services/weatherService';
 
 type Tab = 'builder' | 'ready' | 'sizing' | 'workflow';
 
@@ -41,6 +49,31 @@ export default function App() {
   const [scrolled, setScrolled] = useState(false);
   const [showSampleGallery, setShowSampleGallery] = useState(false);
   const [selectedSampleDress, setSelectedSampleDress] = useState<SampleDress | null>(null);
+  const [showWeatherModal, setShowWeatherModal] = useState(false);
+  const [activeClimate, setActiveClimate] = useState<ClimateProfile>(() => {
+    try {
+      const saved = localStorage.getItem('tailor_climate');
+      if (saved) return JSON.parse(saved);
+    } catch {
+      // ignore storage errors
+    }
+    return getDefaultClimate();
+  });
+  const [activeFabricColor, setActiveFabricColor] = useState<string>('#d4af37');
+  const [pendingWeatherApply, setPendingWeatherApply] = useState<{
+    climate: ClimateProfile;
+    recommendation: WeatherOutfitRecommendation;
+    colorHex: string;
+    nonce: number;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('tailor_climate', JSON.stringify(activeClimate));
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeClimate]);
 
   // Monitor scroll for premium floating header effects
   useEffect(() => {
@@ -55,6 +88,33 @@ export default function App() {
     setSelectedSampleDress(dress);
     setActiveTab('builder');
   };
+
+  const handleApplyWeatherRecommendation = (
+    climate: ClimateProfile,
+    recommendation: WeatherOutfitRecommendation,
+    chosenColorHex: string
+  ) => {
+    setActiveClimate(climate);
+    setActiveFabricColor(chosenColorHex);
+    setActiveTab('builder');
+    setPendingWeatherApply({
+      climate,
+      recommendation,
+      colorHex: chosenColorHex,
+      nonce: Date.now(),
+    });
+  };
+
+  const handleAskClimateConsultant = (query: string) => {
+    setActiveTab('builder');
+    setShowAiSidebar(true);
+    setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('gemini-query', { detail: { query } }));
+    }, 120);
+  };
+
+  const activeSeasonShort =
+    BENGAL_SEASONS.find((s) => s.id === activeClimate.season)?.nameBn.split(' ')[0] || 'গ্রীষ্মকাল';
 
   const tabs = [
     { id: 'builder', label: 'ডিজাইন ল্যাব (CADAM)', icon: Settings2, desc: '3D/2D ড্রাফটিং ও প্রম্পট বিল্ডার' },
@@ -103,17 +163,32 @@ export default function App() {
             </div>
           </div>
 
-          {/* Action Buttons: Sample Dresses Showcase & AI Toggle */}
-          <div className="flex items-center gap-2.5">
+          {/* Action Buttons: Weather Climate Widget, Sample Dresses Showcase & AI Toggle */}
+          <div className="flex items-center gap-2">
+            {/* Top Bar Weather & Season Climate Widget */}
+            <button
+              onClick={() => setShowWeatherModal(true)}
+              className="px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200 border border-cyan-500/30 whitespace-nowrap shrink-0 active:scale-95"
+              title="গ্রাহকের এলাকার ঋতু, তাপমাত্রা ও আবহাওয়া অনুযায়ী পোশাক সাজেশন"
+            >
+              <CloudSun className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span className="hidden sm:inline">{activeClimate.cityBn}</span>
+              <span className="font-mono tabular-nums text-amber-300 font-extrabold">
+                {activeClimate.temperatureC}°C
+              </span>
+              <span className="hidden md:inline text-slate-400" aria-hidden="true">·</span>
+              <span className="hidden md:inline text-slate-200">{activeSeasonShort}</span>
+            </button>
+
             {/* Direct Trigger for Sample Dress Selection */}
             <button 
               onClick={() => setShowSampleGallery(true)}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/10 hover:from-amber-500/30 hover:to-yellow-500/25 text-amber-300 border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)] active:scale-95"
+              className="px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 bg-gradient-to-r from-amber-500/20 via-yellow-500/15 to-amber-500/10 hover:from-amber-500/30 hover:to-yellow-500/25 text-amber-300 border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)] active:scale-95 whitespace-nowrap shrink-0"
               title="বিভিন্ন ধরনের নমুনা পোশাকের ছবি থেকে শুরু করুন"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-              <span className="hidden sm:inline">নমুনা পোশাক থেকে শুরু</span>
-              <span className="sm:hidden">নমুনা পোশাক</span>
+              <span className="hidden sm:inline">নমুনা পোশাক</span>
+              <span className="sm:hidden">নমুনা</span>
               <span className="text-[9px] bg-amber-500/30 px-1.5 py-0.5 rounded font-mono font-bold text-amber-200">
                 {SAMPLE_DRESSES.length}
               </span>
@@ -122,7 +197,7 @@ export default function App() {
             {/* AI Toggle for quick layouts */}
             <button 
               onClick={() => setShowAiSidebar(!showAiSidebar)}
-              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 ${
+              className={`px-3 sm:px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap shrink-0 ${
                 showAiSidebar 
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-[0_0_15px_rgba(245,158,11,0.15)]' 
                   : 'bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white border border-white/10'
@@ -221,6 +296,12 @@ export default function App() {
                   onToggleRightOpen={() => setShowAiSidebar(!showAiSidebar)} 
                   externalSelectedSampleDress={selectedSampleDress}
                   onSampleDressApplied={() => setSelectedSampleDress(null)}
+                  activeClimate={activeClimate}
+                  activeFabricColor={activeFabricColor}
+                  onFabricColorChange={setActiveFabricColor}
+                  onOpenWeatherModal={() => setShowWeatherModal(true)}
+                  pendingWeatherApply={pendingWeatherApply}
+                  onWeatherApplied={() => setPendingWeatherApply(null)}
                 />
               </motion.div>
             </AnimatePresence>
@@ -296,6 +377,17 @@ export default function App() {
         onUploadCustomPhoto={() => {
           setActiveTab('builder');
         }}
+      />
+
+      {/* Global Weather & Season Smart Outfit Advisor Modal */}
+      <WeatherAdvisorModal
+        isOpen={showWeatherModal}
+        onClose={() => setShowWeatherModal(false)}
+        currentClimate={activeClimate}
+        selectedFabricColor={activeFabricColor}
+        onUpdateClimate={setActiveClimate}
+        onApplyRecommendation={handleApplyWeatherRecommendation}
+        onAskAiConsultant={handleAskClimateConsultant}
       />
     </div>
   );

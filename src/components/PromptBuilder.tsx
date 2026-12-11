@@ -4,7 +4,7 @@ import {
   RotateCcw, RotateCw, History, Trash2, Download, Film, Box,
   PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
   Scissors, Ruler, Shirt, ChevronDown, ChevronUp, Bot, ExternalLink,
-  SlidersHorizontal, CheckCircle2, Grid, Upload
+  SlidersHorizontal, CheckCircle2, Grid, Upload, CloudSun, MapPin
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { motion, AnimatePresence } from 'motion/react';
@@ -15,12 +15,33 @@ import AISuggestions from './AISuggestions';
 import { SAMPLE_DRESSES, SampleDress } from '../data/sampleDresses';
 import SampleDressGalleryModal from './SampleDressGalleryModal';
 import SampleDressQuickPicker from './SampleDressQuickPicker';
+import {
+  ClimateProfile,
+  WeatherOutfitRecommendation,
+  getWeatherOutfitRecommendation,
+} from '../services/weatherService';
+import FabricCostYardageWidget, {
+  computeFabricYardage,
+  FABRIC_MARKET_RATES,
+  parseLocalizedNumber,
+} from './FabricCostYardageWidget';
 
 interface PromptBuilderProps {
   isRightOpen?: boolean;
   onToggleRightOpen?: () => void;
   externalSelectedSampleDress?: SampleDress | null;
   onSampleDressApplied?: () => void;
+  activeClimate?: ClimateProfile;
+  activeFabricColor?: string;
+  onFabricColorChange?: (colorHex: string) => void;
+  onOpenWeatherModal?: () => void;
+  pendingWeatherApply?: {
+    climate: ClimateProfile;
+    recommendation: WeatherOutfitRecommendation;
+    colorHex: string;
+    nonce: number;
+  } | null;
+  onWeatherApplied?: () => void;
 }
 
 const Tooltip = ({ text, image }: { text: string; image?: string }) => (
@@ -142,9 +163,9 @@ export default function PromptBuilder(props: PromptBuilderProps) {
     customTechnique: ''
   });
   const [fabricWidth, setFabricWidth] = useState('৪৪ ইঞ্চি');
-  const [estimatedFabric, setEstimatedFabric] = useState('২.৫');
+  const [estimatedFabric, setEstimatedFabric] = useState('2.5');
   const [garmentSize, setGarmentSize] = useState('M');
-  const [costPerUnit, setCostPerUnit] = useState('৫০০');
+  const [costPerUnit, setCostPerUnit] = useState('280');
   const [currency, setCurrency] = useState('TK');
   const [avatarConfig, setAvatarConfig] = useState({
     bodyType: 'Athletic',
@@ -163,6 +184,18 @@ export default function PromptBuilder(props: PromptBuilderProps) {
   const [selectedDressId, setSelectedDressId] = useState<string | null>(SAMPLE_DRESSES[0]?.id || null);
   const [showSampleGalleryModal, setShowSampleGalleryModal] = useState<boolean>(false);
   const [photoSourceMode, setPhotoSourceMode] = useState<'sample' | 'custom'>('sample');
+
+  // Climate & Weather Fit States
+  const [internalFabricColor, setInternalFabricColor] = useState<string>('#d4af37');
+  const effectiveFabricColor = props.activeFabricColor || internalFabricColor;
+  const setEffectiveFabricColor = useCallback((hex: string) => {
+    setInternalFabricColor(hex);
+    if (props.onFabricColorChange) {
+      props.onFabricColorChange(hex);
+    }
+  }, [props]);
+  const [sleeveStyle, setSleeveStyle] = useState<string>('সাধারণ থ্রি-কোয়ার্টার হাতা');
+  const [necklineStyle, setNecklineStyle] = useState<string>('গোল বা বোট নেকলাইন');
 
   // Interactive Viewport States: default to CADAM
   const [previewMode, setPreviewMode] = useState<'cadam' | '3d' | '2d' | 'video4s'>('cadam');
@@ -237,8 +270,8 @@ export default function PromptBuilder(props: PromptBuilderProps) {
   const getCurrentState = useCallback(() => ({
     styles, fabrics, occasions, uploadedImages, measurements, bodyType, notes, 
     patternDetails, garmentDetails, fabricWidth, garmentSize, avatarConfig, costPerUnit, currency, imageSettings,
-    selectedDressId
-  }), [styles, fabrics, occasions, uploadedImages, measurements, bodyType, notes, patternDetails, garmentDetails, fabricWidth, garmentSize, avatarConfig, costPerUnit, currency, imageSettings, selectedDressId]);
+    selectedDressId, fabricColor: effectiveFabricColor, sleeveStyle, necklineStyle
+  }), [styles, fabrics, occasions, uploadedImages, measurements, bodyType, notes, patternDetails, garmentDetails, fabricWidth, garmentSize, avatarConfig, costPerUnit, currency, imageSettings, selectedDressId, effectiveFabricColor, sleeveStyle, necklineStyle]);
 
   // Initial load: restore saved or seed with default sample dress
   useEffect(() => {
@@ -283,6 +316,43 @@ export default function PromptBuilder(props: PromptBuilderProps) {
     }
   }, [props.externalSelectedSampleDress, applySampleDress, props]);
 
+  const applyWeatherRecommendationToWorkbench = useCallback((
+    climate: ClimateProfile,
+    recommendation: WeatherOutfitRecommendation,
+    chosenColorHex: string
+  ) => {
+    setFabrics([...recommendation.recommendedFabrics]);
+    setStyles([...recommendation.recommendedStyles]);
+    setGarmentDetails((prev) => ({
+      ...prev,
+      lining: recommendation.lining,
+      interfacing: recommendation.interfacing,
+    }));
+    setPatternDetails((prev) => ({
+      ...prev,
+      easeAmount: recommendation.recommendedEaseCm,
+    }));
+    setSleeveStyle(recommendation.sleeveStyleBn);
+    setNecklineStyle(recommendation.necklineBn);
+    setEffectiveFabricColor(chosenColorHex);
+    setNotes(recommendation.tailoringNotesBn);
+    setAnalysisMessage(
+      `আবহাওয়া সাজেশন প্রয়োগ হয়েছে: ${climate.cityBn} (${climate.temperatureC}°C) · ${recommendation.seasonInfo.nameBn}`
+    );
+    setTimeout(() => setAnalysisMessage(null), 6500);
+  }, [setEffectiveFabricColor]);
+
+  // Listen for weather recommendation apply triggers from WeatherAdvisorModal
+  useEffect(() => {
+    if (props.pendingWeatherApply) {
+      const { climate, recommendation, colorHex } = props.pendingWeatherApply;
+      applyWeatherRecommendationToWorkbench(climate, recommendation, colorHex);
+      if (props.onWeatherApplied) {
+        props.onWeatherApplied();
+      }
+    }
+  }, [props.pendingWeatherApply, applyWeatherRecommendationToWorkbench, props]);
+
   const pushToHistory = useCallback((state: any) => {
     setHistory(prev => {
       if (prev.length > 0 && JSON.stringify(prev[prev.length - 1]) === JSON.stringify(state)) return prev;
@@ -297,7 +367,7 @@ export default function PromptBuilder(props: PromptBuilderProps) {
       pushToHistory(getCurrentState());
     }, 500);
     return () => clearTimeout(timer);
-  }, [styles, fabrics, occasions, measurements, bodyType, notes, patternDetails, fabricWidth, garmentSize, selectedDressId, pushToHistory, getCurrentState]);
+  }, [styles, fabrics, occasions, measurements, bodyType, notes, patternDetails, garmentDetails, fabricWidth, garmentSize, selectedDressId, effectiveFabricColor, sleeveStyle, necklineStyle, pushToHistory, getCurrentState]);
 
   const undo = () => {
     if (history.length <= 1) return;
@@ -334,6 +404,9 @@ export default function PromptBuilder(props: PromptBuilderProps) {
     if (state.avatarConfig) setAvatarConfig(state.avatarConfig);
     if (state.imageSettings) setImageSettings(state.imageSettings);
     if (state.selectedDressId !== undefined) setSelectedDressId(state.selectedDressId);
+    if (state.fabricColor) setEffectiveFabricColor(state.fabricColor);
+    if (state.sleeveStyle) setSleeveStyle(state.sleeveStyle);
+    if (state.necklineStyle) setNecklineStyle(state.necklineStyle);
   };
 
   const handleCustomImageUploaded = (images: string[]) => {
@@ -394,32 +467,38 @@ export default function PromptBuilder(props: PromptBuilderProps) {
     }
   };
 
-  const calculateFabric = () => {
-    const height = parseInt(measurements.height) || 160;
-    const bust = parseInt(measurements.bust) || 90;
-    const hip = parseInt(measurements.hip) || 95;
-    const allowance = parseFloat(patternDetails.seamAllowance) || 1.5;
-    const ease = parseFloat(patternDetails.easeAmount) || 5;
-    
-    let totalHeightCm = (height * 1.2) + (parseFloat(patternDetails.hemAllowance) || 3);
-    if (styles.includes('A-line')) totalHeightCm *= 1.1;
-    if (styles.includes('Maxi') || styles.includes('Lehenga')) totalHeightCm *= 1.8;
-    
-    const widthInches = parseInt(fabricWidth) || 45;
-    const widthFactor = 45 / widthInches;
-    
-    let sizeFactor = 1.0;
-    if (garmentSize === 'S') sizeFactor = 0.9;
-    else if (garmentSize === 'L') sizeFactor = 1.15;
-    else if (garmentSize === 'XL') sizeFactor = 1.3;
-
-    const resultGaj = (totalHeightCm / 91.44) * widthFactor * sizeFactor; 
-    setEstimatedFabric(resultGaj.toFixed(1));
-  };
+  const calculateFabric = useCallback(() => {
+    const result = computeFabricYardage({
+      styles,
+      measurements,
+      patternDetails,
+      fabricWidth,
+      garmentSize,
+    });
+    setEstimatedFabric(result.yards.toFixed(1));
+  }, [styles, measurements, patternDetails, fabricWidth, garmentSize]);
 
   useEffect(() => {
     calculateFabric();
-  }, [measurements, fabricWidth, garmentSize, styles, patternDetails.seamAllowance]);
+  }, [calculateFabric]);
+
+  // Sync suggested market price when primary fabric selection changes
+  useEffect(() => {
+    const primary = fabrics[0];
+    if (!primary) return;
+    const rate = FABRIC_MARKET_RATES[primary];
+    if (!rate) return;
+    const currentNum = parseLocalizedNumber(costPerUnit, 0);
+    const isKnownMarketRate =
+      currentNum === 0 ||
+      currentNum === 500 ||
+      Object.values(FABRIC_MARKET_RATES).some(
+        (r) => Math.abs(r.tk - currentNum) < 1 || Math.abs(r.usd - currentNum) < 0.1
+      );
+    if (isKnownMarketRate) {
+      setCostPerUnit(String(currency === 'USD' ? rate.usd : rate.tk));
+    }
+  }, [fabrics, currency]);
 
   const sizePresets = {
     'S': { height: '160', weight: '55', bust: '85', waist: '68', hip: '92', back: '38', bodyType: 'ঘড়ির মতো (Hourglass)' },
@@ -482,10 +561,14 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
 - **সিলুয়েট স্টাইল:** ${styles.join(', ') || 'উল্লেখ নেই'}
 - **কাপড়ের ধরন ও সিমুলেটেড ড্র্যাপ:** ${fabricDrapes || 'উল্লেখ নেই'}
 - **উপলক্ষ:** ${occasions.join(', ') || 'উল্লেখ নেই'}
+- **হাতার কাটিং ও নেকলাইন:** ${sleeveStyle} · ${necklineStyle}
+- **কাপড়ের রঙের শেড:** ${effectiveFabricColor}
+${props.activeClimate ? `- **গ্রাহকের আবহাওয়া ও ঋতু উপযোগিতা:** ${props.activeClimate.cityBn} (${props.activeClimate.temperatureC}°C, আর্দ্রতা ${props.activeClimate.humidity}%, ${props.activeClimate.conditionBn})` : ''}
+${notes ? `- **দর্জির বিশেষ নোট:** ${notes}` : ''}
 
 ## ধাপ ১: ডিজাইন বিশ্লেষণ (Design Extraction)
 ছবি থেকে সঠিক ডিজাইন উপাদানগুলো বের করুন:
-- নেকলাইন, হাতার স্টাইল এবং বডিসের গঠন।
+- নেকলাইন (${necklineStyle}), হাতার স্টাইল (${sleeveStyle}) এবং বডিসের গঠন।
 - স্কার্টের ঘের, দৈর্ঘ্য এবং লাইনিংয়ের প্রয়োজনীয়তা।
 - চেইন, বোতাম বা ফিতা এবং কারুকাজ (Embellishments)।
 - দৃশ্যমান সেলাইয়ের লাইন এবং কাটিং টেকনিক।
@@ -551,14 +634,14 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
 
   // CADAM Pattern Pieces Component
   const PatternLayout = () => {
-    const bust = parseInt(measurements.bust) || 90;
-    const hip = parseInt(measurements.hip) || 95;
-    const height = parseInt(measurements.height) || 160;
-    const allowance = parseFloat(patternDetails.seamAllowance) || 1.5;
-    const ease = (parseFloat(patternDetails.easeAmount) || 5) / 4;
+    const bust = parseLocalizedNumber(measurements.bust, 90);
+    const hip = parseLocalizedNumber(measurements.hip, 95);
+    const height = parseLocalizedNumber(measurements.height, 160);
+    const allowance = parseLocalizedNumber(patternDetails.seamAllowance, 1.5);
+    const ease = parseLocalizedNumber(patternDetails.easeAmount, 5) / 4;
 
     const frontWidth = (Math.max(bust, hip) / 4) + allowance + ease; 
-    const frontHeight = (height / 1.5) + (parseFloat(patternDetails.hemAllowance) || 3);
+    const frontHeight = (height / 1.5) + parseLocalizedNumber(patternDetails.hemAllowance, 3);
     const sleeveWidth = (bust / 3) + allowance;
     const sleeveHeight = height / 4;
     
@@ -1006,6 +1089,61 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
                   </button>
                 </div>
 
+                {/* Weather & Season Smart Outfit Quick Button */}
+                {props.activeClimate && (() => {
+                  const quickRec = getWeatherOutfitRecommendation(props.activeClimate);
+                  return (
+                    <div className="bg-[#080b10] border border-cyan-500/25 rounded-2xl p-3.5 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <CloudSun className="w-4 h-4 text-cyan-400 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-white truncate">
+                              আবহাওয়া ও ঋতুভিত্তিক সাজেশন
+                            </div>
+                            <div className="text-[11px] text-slate-400 flex items-center gap-1.5 truncate">
+                              <MapPin className="w-3 h-3 text-cyan-400 shrink-0" />
+                              <span>{props.activeClimate.cityBn}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums text-amber-300 font-bold">
+                                {props.activeClimate.temperatureC}°C
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="truncate">{quickRec.seasonInfo.nameBn.split(' ')[0]}</span>
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className="w-4 h-4 rounded-md border border-white/20 shrink-0"
+                          style={{ backgroundColor: effectiveFabricColor }}
+                          title={`নির্বাচিত কাপড়ের রং: ${effectiveFabricColor}`}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          onClick={() => props.onOpenWeatherModal?.()}
+                          className="px-2.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-200 text-[11px] font-bold transition-colors whitespace-nowrap"
+                        >
+                          এলাকা ও ঋতু পরিবর্তন
+                        </button>
+                        <button
+                          onClick={() =>
+                            applyWeatherRecommendationToWorkbench(
+                              props.activeClimate!,
+                              quickRec,
+                              quickRec.colorPalette[0]?.hex || effectiveFabricColor
+                            )
+                          }
+                          className="px-2.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 text-[11px] font-black transition-colors whitespace-nowrap"
+                        >
+                          অটো সেট করুন
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Section A: Garment Reference Photo - Sample Gallery OR Custom Upload */}
                 <div className="space-y-3">
                   <div className="flex items-center justify-between">
@@ -1370,14 +1508,17 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
                 );
               })()}
 
-              <div className="hidden sm:flex items-center gap-2 bg-black/40 px-3 py-1 rounded-xl border border-white/5 text-[11px] font-mono">
+              <div className="hidden sm:flex items-center gap-2 bg-black/40 px-3 py-1 rounded-xl border border-white/5 text-[11px] font-mono tabular-nums">
                 <span className="text-slate-400">কাপড়:</span>
                 <span className="text-amber-400 font-bold">{estimatedFabric} গজ</span>
                 <span className="text-white/20">•</span>
                 <span className="text-slate-400">খরচ:</span>
                 <span className="text-emerald-400 font-bold">
-                  {currency === 'TK' ? '৳' : currency}
-                  {(parseFloat(estimatedFabric) * (parseFloat(costPerUnit) || 0)).toLocaleString()}
+                  {currency === 'USD' ? '$' : '৳'}
+                  {Math.round(
+                    parseLocalizedNumber(estimatedFabric, 2.5) *
+                    parseLocalizedNumber(costPerUnit, 280)
+                  ).toLocaleString()}
                 </span>
               </div>
             </div>
@@ -1415,6 +1556,7 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
                   <DressPreview3D 
                     measurements={measurements} 
                     fabricType={fabrics[0] || 'সুতি (Cotton)'} 
+                    fabricColor={effectiveFabricColor}
                     styles={styles}
                     customization={avatarConfig}
                   />
@@ -1475,7 +1617,7 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
               <div className="w-full rounded-3xl overflow-hidden border border-amber-500/30 shadow-2xl">
                 <GoogleFlowVideoStudio
                   fabricType={fabrics[0] || 'সুতি (Cotton)'}
-                  fabricColor="#d4af37"
+                  fabricColor={effectiveFabricColor}
                   styles={styles}
                   measurements={measurements}
                   customization={avatarConfig}
@@ -1515,6 +1657,27 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
               <span>গুগল ফ্লো ৪s ভিডিও (Modal)</span>
             </button>
           </div>
+
+          {/* Fabric Cost & Yardage Calculation Widget */}
+          <FabricCostYardageWidget
+            styles={styles}
+            fabrics={fabrics}
+            garmentSize={garmentSize}
+            onChangeGarmentSize={(size) => {
+              setGarmentSize(size);
+              applyPreset(size);
+            }}
+            fabricWidth={fabricWidth}
+            onChangeFabricWidth={setFabricWidth}
+            measurements={measurements}
+            patternDetails={patternDetails}
+            garmentDetails={garmentDetails}
+            estimatedFabric={estimatedFabric}
+            costPerUnit={costPerUnit}
+            onChangeCostPerUnit={setCostPerUnit}
+            currency={currency}
+            onChangeCurrency={setCurrency}
+          />
 
           {/* Collapsible Tailored Prompt Spec Drawer */}
           {generatedPrompt && (
@@ -1671,7 +1834,7 @@ ${hasImages ? '> **নোট:** আমি বিশ্লেষণের জন�
           <div className="w-full max-w-5xl my-auto animate-in zoom-in-95 duration-200">
             <GoogleFlowVideoStudio
               fabricType={fabrics[0] || 'সুতি (Cotton)'}
-              fabricColor="#d4af37"
+              fabricColor={effectiveFabricColor}
               styles={styles}
               measurements={measurements}
               customization={avatarConfig}

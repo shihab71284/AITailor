@@ -673,7 +673,7 @@ const FallbackBlueprintView = ({
   );
 };
 
-export default function DressPreview3D({ measurements, fabricType, customization, styles = [] }: { measurements: Measurements; fabricType: string; customization?: Customization; styles?: string[] }) {
+export default function DressPreview3D({ measurements, fabricType, fabricColor, customization, styles = [] }: { measurements: Measurements; fabricType: string; fabricColor?: string; customization?: Customization; styles?: string[] }) {
   const [showGuides, setShowGuides] = useState(true);
   const [viewMode, setViewMode] = useState<'fit' | 'cad' | 'pattern' | 'video' | 'flow4s'>('fit');
   const [isOrthographic, setIsOrthographic] = useState(false);
@@ -730,7 +730,7 @@ export default function DressPreview3D({ measurements, fabricType, customization
         <div className="absolute inset-0 bg-[#0c0e16]/98 overflow-y-auto p-2 sm:p-4 custom-scrollbar z-10 select-none">
           <GoogleFlowVideoStudio 
             fabricType={fabricType}
-            fabricColor={getFabricColor(fabricType)}
+            fabricColor={fabricColor || getFabricColor(fabricType)}
             styles={styles}
             measurements={measurements}
             customization={config}
@@ -741,7 +741,7 @@ export default function DressPreview3D({ measurements, fabricType, customization
         <div className="absolute inset-0 bg-[#0c0e16]/95 overflow-y-auto p-4 custom-scrollbar z-10 select-none">
           <FabricVideoSimulation 
             fabricType={fabricType}
-            fabricColor={getFabricColor(fabricType)}
+            fabricColor={fabricColor || getFabricColor(fabricType)}
             styles={styles}
             measurements={measurements}
           />
@@ -826,7 +826,7 @@ export default function DressPreview3D({ measurements, fabricType, customization
             <group scale={viewMode === 'cad' ? 1.1 : 1}>
               <Mannequin 
                 measurements={measurements} 
-                fabricColor={viewMode === 'cad' ? (wireframe ? '#00ffcc' : '#31353f') : getFabricColor(fabricType)} 
+                fabricColor={viewMode === 'cad' ? (wireframe ? '#00ffcc' : '#31353f') : (fabricColor || getFabricColor(fabricType))} 
                 showGuides={showGuides}
                 customization={config}
                 styles={styles}
